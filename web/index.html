@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Meeting Assistant</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: 1fr 400px;
+            gap: 20px;
+            height: calc(100vh - 40px);
+        }
+
+        .main-panel {
+            background: white;
+            border-radius: 15px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .panel {
+            background: white;
+            border-radius: 15px;
+            padding: 20px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.15);
+        }
+
+        h1, h2, h3 {
+            color: #333;
+            margin-bottom: 15px;
+        }
+
+        .upload-section {
+            margin-bottom: 20px;
+        }
+
+        .upload-area {
+            border: 2px dashed #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            text-align: center;
+            background: #fafafa;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .upload-area:hover {
+            border-color: #667eea;
+            background: #f0f2ff;
+        }
+
+        .upload-area input[type="file"] {
+            display: none;
+        }
+
+        .meeting-type-selector {
+            margin: 20px 0;
+        }
+
+        .meeting-type-selector select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 16px;
+        }
+
+        .chat-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        .chat-messages {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            background: #f8f9fa;
+        }
+
+        .chat-input {
+            padding: 15px;
+            border-top: 1px solid #ddd;
+            background: white;
+        }
+
+        .chat-input textarea {
+            width: 100%;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            padding: 10px;
+            resize: vertical;
+            min-height: 60px;
+        }
+
+        .btn {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+
+        .btn:hover {
+            background: #5a6fd8;
+        }
+
+        .btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        .suggestion {
+            background: #e8f4fd;
+            border-left: 4px solid #667eea;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 6px;
+        }
+
+        .suggestion-type {
+            font-size: 12px;
+            color: #667eea;
+            text-transform: uppercase;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .message {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 6px;
+        }
+
+        .user-message {
+            background: #667eea;
+            color: white;
+            margin-left: 20px;
+        }
+
+        .assistant-message {
+            background: #f0f2ff;
+            color: #333;
+            margin-right: 20px;
+        }
+
+        .file-info {
+            background: #d4edda;
+            color: #155724;
+            padding: 10px;
+            border-radius: 6px;
+            margin: 10px 0;
+        }
+
+        .status {
+            padding: 10px;
+            border-radius: 6px;
+            margin: 10px 0;
+        }
+
+        .status.ready {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .status.warning {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                grid-template-columns: 1fr;
+                grid-template-rows: auto 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="main-panel">
+            <h1>🤖 Meeting Assistant</h1>
+            
+            <div class="chat-area">
+                <div class="chat-messages" id="chatMessages">
+                    <div class="assistant-message">
+                        <strong>Assistant:</strong> Welcome! Upload your meeting documents and select a meeting type to get started.
+                    </div>
+                </div>
+                <div class="chat-input">
+                    <textarea 
+                        id="userInput" 
+                        placeholder="Type what's being discussed in your meeting..."
+                        disabled
+                    ></textarea>
+                    <button class="btn" id="sendBtn" onclick="sendMessage()" disabled>
+                        Send
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="sidebar">
+            <div class="panel">
+                <h3>📁 Upload Documents</h3>
+                <div class="upload-section">
+                    <div class="upload-area" onclick="document.getElementById('fileInput').click()">
+                        <input 
+                            type="file" 
+                            id="fileInput" 
+                            multiple 
+                            accept=".pdf,.docx,.txt"
+                            onchange="handleFileUpload(this)"
+                        >
+                        <div>📤 Click to upload files</div>
+                        <div style="font-size: 12px; color: #666; margin-top: 5px;">
+                            PDF, DOCX, or TXT files
+                        </div>
+                    </div>
+                    <div id="fileList"></div>
+                </div>
+
+                <div class="meeting-type-selector">
+                    <label for="meetingType"><strong>Meeting Type:</strong></label>
+                    <select id="meetingType" onchange="updateMeetingType()">
+                        <option value="">Select meeting type...</option>
+                        <option value="interview">🎤 Job Interview</option>
+                        <option value="general">💬 General Conversation</option>
+                        <option value="office">🏢 Office Meeting</option>
+                    </select>
+                </div>
+
+                <div id="status" class="status warning">
+                    Upload files and select meeting type to begin
+                </div>
+            </div>
+
+            <div class="panel">
+                <h3>💡 Live Suggestions</h3>
+                <div id="suggestions">
+                    <p style="color: #666; font-style: italic;">
+                        Suggestions will appear here when you start the conversation.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let uploadedFiles = [];
+        let meetingType = '';
+        let isReady = false;
+
+        function handleFileUpload(input) {
+            const files = Array.from(input.files);
+            uploadedFiles = files;
+            
+            const fileList = document.getElementById('fileList');
+            fileList.innerHTML = '';
+            
+            files.forEach(file => {
+                const fileInfo = document.createElement('div');
+                fileInfo.className = 'file-info';
+                fileInfo.innerHTML = `📄 ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+                fileList.appendChild(fileInfo);
+            });
+            
+            updateStatus();
+        }
+
+        function updateMeetingType() {
+            meetingType = document.getElementById('meetingType').value;
+            updateStatus();
+        }
+
+        function updateStatus() {
+            const status = document.getElementById('status');
+            const userInput = document.getElementById('userInput');
+            const sendBtn = document.getElementById('sendBtn');
+            
+            if (uploadedFiles.length > 0 && meetingType) {
+                status.className = 'status ready';
+                status.textContent = `✅ Ready for ${document.getElementById('meetingType').selectedOptions[0].text}`;
+                userInput.disabled = false;
+                sendBtn.disabled = false;
+                isReady = true;
+            } else {
+                status.className = 'status warning';
+                status.textContent = 'Upload files and select meeting type to begin';
+                userInput.disabled = true;
+                sendBtn.disabled = true;
+                isReady = false;
+            }
+        }
+
+        function sendMessage() {
+            if (!isReady) return;
+            
+            const input = document.getElementById('userInput');
+            const message = input.value.trim();
+            
+            if (!message) return;
+            
+            // Add user message to chat
+            addMessage(message, 'user');
+            
+            // Clear input
+            input.value = '';
+            
+            // Send to backend for suggestions
+            getSuggestions(message);
+        }
+
+        function addMessage(message, sender) {
+            const chatMessages = document.getElementById('chatMessages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = sender === 'user' ? 'user-message message' : 'assistant-message message';
+            messageDiv.innerHTML = `<strong>${sender === 'user' ? 'You' : 'Assistant'}:</strong> ${message}`;
+            chatMessages.appendChild(messageDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        async function getSuggestions(userMessage) {
+            try {
+                // Create form data with files and message
+                const formData = new FormData();
+                uploadedFiles.forEach(file => {
+                    formData.append('files', file);
+                });
+                formData.append('message', userMessage);
+                formData.append('meeting_type', meetingType);
+                
+                const response = await fetch('/suggestions', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                if (data.suggestions) {
+                    displaySuggestions(data.suggestions);
+                } else if (data.error) {
+                    addMessage(`Error: ${data.error}`, 'assistant');
+                }
+                
+            } catch (error) {
+                addMessage(`Error getting suggestions: ${error.message}`, 'assistant');
+            }
+        }
+
+        function displaySuggestions(suggestions) {
+            const suggestionsDiv = document.getElementById('suggestions');
+            suggestionsDiv.innerHTML = '';
+            
+            suggestions.forEach(suggestion => {
+                const suggestionDiv = document.createElement('div');
+                suggestionDiv.className = 'suggestion';
+                suggestionDiv.innerHTML = `
+                    <div class="suggestion-type">${suggestion.type}</div>
+                    <div>${suggestion.text}</div>
+                `;
+                suggestionsDiv.appendChild(suggestionDiv);
+            });
+        }
+
+        // Allow Enter key to send message
+        document.getElementById('userInput').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+    </script>
+</body>
+</html>
