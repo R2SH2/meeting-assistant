@@ -21,6 +21,7 @@ from datetime import datetime
 from simple_config import config
 from simple_document_parser import SimpleDocumentParser
 from simple_suggestion_engine import SimpleSuggestionEngine
+from enhanced_suggestion_engine import EnhancedSuggestionEngine
 
 # Setup logging
 logging.basicConfig(level=logging.INFO)
@@ -45,6 +46,7 @@ app.add_middleware(
 # Initialize components
 document_parser = SimpleDocumentParser()
 suggestion_engine = SimpleSuggestionEngine()
+enhanced_suggestion_engine = EnhancedSuggestionEngine()
 
 # In-memory storage for meeting sessions (in production, use Redis or a database)
 meeting_sessions = {}
@@ -96,7 +98,7 @@ app.mount("/static", StaticFiles(directory="web"), name="static")
 @app.get("/")
 async def serve_index():
     """Serve the enhanced web interface."""
-    return FileResponse("web/index_enhanced.html")
+    return FileResponse("web/index_enhanced_v2.html")
 
 @app.get("/simple")
 async def serve_simple():
@@ -105,24 +107,29 @@ async def serve_simple():
 
 @app.post("/upload-files")
 async def upload_files(
-    files: List[UploadFile] = File(...),
+    files: List[UploadFile] = File(None),
     meeting_type: str = Form(...)
 ):
-    """Upload and process meeting files, prepare context."""
+    """Upload and process meeting files, prepare context. Files are optional for general conversations."""
     
     try:
         # Validate meeting type
         if meeting_type not in config.MEETING_TYPES:
             raise HTTPException(status_code=400, detail="Invalid meeting type")
         
-        # Process uploaded files
+        # Process uploaded files (if any)
         documents_text = ""
         files_info = []
         temp_files = []
         
-        # Create upload directory if it doesn't exist
-        upload_dir = Path(config.UPLOAD_DIR)
-        upload_dir.mkdir(exist_ok=True)
+        # Handle case when no files are uploaded (for general conversations)
+        if files is None:
+            files = []
+        
+        # Create upload directory if it doesn't exist (only if files were uploaded)
+        if files:
+            upload_dir = Path(config.UPLOAD_DIR)
+            upload_dir.mkdir(exist_ok=True)
         
         for file in files:
             # Validate file type
@@ -180,11 +187,53 @@ async def upload_files(
             "meeting_type": meeting_type,
             "files_processed": files_info,
             "context_length": len(documents_text),
-            "ready_to_start": len([f for f in files_info if f.get("processed", False)]) > 0
+            "ready_to_start": len([f for f in files_info if f.get("processed", False)]) > 0 or meeting_type == "general"
         }
         
     except Exception as e:
         logger.error(f"Error uploading files: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/create-general-session")
+async def create_general_session(additional_context: str = Form("")):
+    """Create a general conversation session without requiring file uploads."""
+    
+    try:
+        # Create session ID
+        session_id = f"meeting_{int(time.time())}"
+        
+        # Create meeting context from additional context
+        documents_text = f"Additional Context from User:\n{additional_context}" if additional_context.strip() else ""
+        
+        # Store meeting context
+        meeting_sessions[session_id] = MeetingSession(
+            session_id=session_id,
+            meeting_type="general",
+            context=documents_text,
+            files_info=[]
+        )
+        
+        # Start the meeting immediately
+        session = meeting_sessions[session_id]
+        session.is_active = True
+        
+        # Initialize enhanced suggestion engine with context
+        enhanced_suggestion_engine.set_context(documents_text, "general")
+        
+        logger.info(f"Created and started general conversation session {session_id}")
+        
+        return {
+            "session_id": session_id,
+            "meeting_type": "general",
+            "status": "started",
+            "files_processed": [],
+            "context_length": len(documents_text),
+            "ready_to_start": True,
+            "started_at": session.started_at.isoformat()
+        }
+        
+    except Exception as e:
+        logger.error(f"Error creating general session: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/start-meeting/{session_id}")
@@ -201,8 +250,9 @@ async def start_meeting(session_id: str, additional_context: str = Form("")):
     if additional_context.strip():
         session.context += f"\n\nAdditional Context from User:\n{additional_context.strip()}"
     
-    # Initialize suggestion engine with context
+    # Initialize suggestion engines with context
     suggestion_engine.set_context(session.context, session.meeting_type)
+    enhanced_suggestion_engine.set_context(session.context, session.meeting_type)
     
     logger.info(f"Started meeting session {session_id}")
     
@@ -233,20 +283,40 @@ async def add_transcript(
     session.add_transcript_entry(text)
     
     suggestions = []
+    enhanced_result = {}
+    
     if get_suggestions:
         # Update suggestion engine context with latest discussion
         full_context = session.get_context_summary()
-        suggestion_engine.set_context(full_context, session.meeting_type)
         
-        # Generate suggestions based on the latest transcript
-        suggestions = suggestion_engine.generate_suggestions(text)
+        if session.meeting_type == 'general':
+            # Use enhanced engine for general conversations
+            enhanced_suggestion_engine.set_context(full_context, session.meeting_type)
+            enhanced_result = enhanced_suggestion_engine.generate_enhanced_suggestions(text)
+            suggestions = enhanced_result.get('suggestions', [])
+        else:
+            # Use standard engine for other meeting types
+            suggestion_engine.set_context(full_context, session.meeting_type)
+            suggestions = suggestion_engine.generate_suggestions(text)
+        
         session.suggestions_history.extend(suggestions)
     
-    return {
+    response = {
         "transcript_added": True,
         "suggestions": suggestions,
         "transcript_length": len(session.transcript)
     }
+    
+    # Add enhanced features for general conversations
+    if session.meeting_type == 'general' and enhanced_result:
+        response.update({
+            "fact_checks": enhanced_result.get('fact_checks', []),
+            "topic_suggestions": enhanced_result.get('topic_suggestions', []),
+            "conversation_flow": enhanced_result.get('conversation_flow', {}),
+            "meta": enhanced_result.get('meta', {})
+        })
+    
+    return response
 
 @app.get("/meeting-status/{session_id}")
 async def get_meeting_status(session_id: str):
@@ -302,7 +372,7 @@ async def get_suggestions_legacy(
         session_id = upload_response["session_id"]
         
         # Start the meeting
-        await start_meeting(session_id)
+        await start_meeting(session_id, "")
         
         # Add transcript and get suggestions
         response = await add_transcript(session_id, message, True)
